@@ -248,11 +248,47 @@ const onWindowBlur = () => {
   });
 };
 
+let focusRemovalObserver = null;
+
+const stopObservingFocusRemoval = () => {
+  if (focusRemovalObserver) {
+    focusRemovalObserver.disconnect();
+    focusRemovalObserver = null;
+  }
+};
+
+// Safari does not fire `focusout` when the focused element is removed from the DOM
+// (https://bugs.webkit.org/show_bug.cgi?id=243749), so `activateTrap` never runs and focus
+// stays on `body`. Watch for the removal and restore focus the same way `onBlur` would.
+const observeFocusRemoval = () => {
+  if (
+    focusRemovalObserver
+    || typeof MutationObserver === 'undefined'
+    || !document
+    || !document.body
+  ) {
+    return;
+  }
+
+  focusRemovalObserver = new MutationObserver(() => {
+    if (
+      lastActiveTrap
+      && lastActiveFocus
+      && lastActiveFocus !== document.body
+      && !document.body.contains(lastActiveFocus)
+    ) {
+      deferAction(activateTrap);
+    }
+  });
+  focusRemovalObserver.observe(document.body, { childList: true, subtree: true });
+};
+
 const attachHandler = () => {
   document.addEventListener('focusin', onTrap);
   document.addEventListener('focusout', onBlur);
   window.addEventListener('focus', onWindowFocus);
   window.addEventListener('blur', onWindowBlur);
+  observeFocusRemoval();
 };
 
 const detachHandler = () => {
@@ -260,6 +296,7 @@ const detachHandler = () => {
   document.removeEventListener('focusout', onBlur);
   window.removeEventListener('focus', onWindowFocus);
   window.removeEventListener('blur', onWindowBlur);
+  stopObservingFocusRemoval();
 };
 
 function reducePropsToState(propsList) {
