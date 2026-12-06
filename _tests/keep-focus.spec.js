@@ -99,4 +99,34 @@ describe('Focus restoration', async () => {
     // btn2 is just before bnt3
     expect(document.activeElement.innerHTML).to.be.equal('btn2');
   });
+
+  it('restores focus when the focused element is removed without a focusout event', async () => {
+    render(
+      <FocusLock>
+        <button type="button">btn1</button>
+        <button type="button" id="middle-button">btn2</button>
+        <button type="button">btn3</button>
+      </FocusLock>,
+    );
+
+    // Give the deferred activation triggered by the initial focus time to settle, so the
+    // removal below is not masked by a pending activation.
+    await new Promise(resolve => setTimeout(resolve, 30));
+
+    const middleButton = document.getElementById('middle-button');
+    middleButton.focus();
+    // Focusing re-schedules activation through the sidecar; let it settle as well.
+    await new Promise(resolve => setTimeout(resolve, 30));
+    expect(document.activeElement).to.be.equal(middleButton);
+
+    // Safari does not emit focusout when the focused element is removed, and jsdom does not
+    // once the pending activations have settled. This mirrors the reported behavior.
+    middleButton.parentElement.removeChild(middleButton);
+    expect(document.activeElement).to.be.equal(document.body);
+
+    await new Promise(resolve => setTimeout(resolve, 20));
+
+    // btn3 is the closest remaining element, same as the focusout path.
+    expect(document.activeElement.innerHTML).to.be.equal('btn3');
+  });
 });
