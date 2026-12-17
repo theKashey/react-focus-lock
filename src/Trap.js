@@ -31,6 +31,8 @@ let lastPortaledElement = null;
 let focusWasOutsideWindow = false;
 let windowFocused = false;
 
+let mutationObserver = null;
+
 const defaultWhitelist = () => true;
 
 const focusWhitelisted = activeElement => (
@@ -248,11 +250,31 @@ const onWindowBlur = () => {
   });
 };
 
+const isDisconnected = element => (
+  typeof element.isConnected !== 'undefined'
+    ? !element.isConnected
+    : !document.body.contains(element)
+);
+
+const onDOMMutation = () => {
+  // Some browsers (Safari) do not fire focusout/blur when the focused element
+  // is removed from the DOM, leaving focus on the body with no event to react to.
+  // Observe DOM mutations and restore focus if the last active element is gone.
+  if (lastActiveFocus && lastActiveFocus !== document.body && isDisconnected(lastActiveFocus)) {
+    activateTrap();
+  }
+};
+
 const attachHandler = () => {
   document.addEventListener('focusin', onTrap);
   document.addEventListener('focusout', onBlur);
   window.addEventListener('focus', onWindowFocus);
   window.addEventListener('blur', onWindowBlur);
+
+  if (typeof MutationObserver !== 'undefined') {
+    mutationObserver = new MutationObserver(onDOMMutation);
+    mutationObserver.observe(document.documentElement, { childList: true, subtree: true });
+  }
 };
 
 const detachHandler = () => {
@@ -260,6 +282,11 @@ const detachHandler = () => {
   document.removeEventListener('focusout', onBlur);
   window.removeEventListener('focus', onWindowFocus);
   window.removeEventListener('blur', onWindowBlur);
+
+  if (mutationObserver) {
+    mutationObserver.disconnect();
+    mutationObserver = null;
+  }
 };
 
 function reducePropsToState(propsList) {
