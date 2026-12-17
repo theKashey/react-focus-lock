@@ -24,12 +24,17 @@ const isFreeFocus = () => focusOnBody() || focusIsHidden();
 
 let lastActiveTrap = null;
 let lastActiveFocus = null;
+// true when focus was deliberately released (persistentFocus is off and focus
+// moved freely outside the trap): a later DOM removal must not steal it back
+let focusReleased = false;
 let tryRestoreFocus = () => null;
 
 let lastPortaledElement = null;
 
 let focusWasOutsideWindow = false;
 let windowFocused = false;
+
+let mutationObserver = null;
 
 const defaultWhitelist = () => true;
 
@@ -104,7 +109,7 @@ const activateTrap = () => {
     const workingNode = observed || (lastPortaledElement && lastPortaledElement.portaledElement);
 
     // check if lastActiveFocus is still reachable
-    if (focusOnBody() && lastActiveFocus && lastActiveFocus !== document.body) {
+    if (!focusReleased && focusOnBody() && lastActiveFocus && lastActiveFocus !== document.body) {
       if (
         // it was removed
         !document.body.contains(lastActiveFocus)
@@ -177,6 +182,9 @@ const activateTrap = () => {
             tryRestoreFocus = captureFocusRestore(lastActiveFocus);
           }
           focusWasOutsideWindow = false;
+        } else if (lastActiveFocus) {
+          // focus is free and persistentFocus is off: the release is explicit
+          focusReleased = true;
         }
       }
 
@@ -204,6 +212,7 @@ const activateTrap = () => {
 };
 
 const onTrap = (event) => {
+  focusReleased = false;
   if (activateTrap() && event) {
     // prevent scroll jump
     event.stopPropagation();
@@ -248,11 +257,33 @@ const onWindowBlur = () => {
   });
 };
 
+const isDisconnected = element => (
+  typeof element.isConnected !== 'undefined'
+    ? !element.isConnected
+    : !document.body.contains(element)
+);
+
+const onDOMMutation = () => {
+  // Some browsers (Safari) do not fire focusout/blur when the focused element
+  // is removed from the DOM, leaving focus on the body with no event to react to.
+  // Observe DOM mutations and restore focus if the last active element is gone.
+  if (!focusReleased
+    && lastActiveFocus && lastActiveFocus !== document.body
+    && isDisconnected(lastActiveFocus)) {
+    activateTrap();
+  }
+};
+
 const attachHandler = () => {
   document.addEventListener('focusin', onTrap);
   document.addEventListener('focusout', onBlur);
   window.addEventListener('focus', onWindowFocus);
   window.addEventListener('blur', onWindowBlur);
+
+  if (typeof MutationObserver !== 'undefined') {
+    mutationObserver = new MutationObserver(onDOMMutation);
+    mutationObserver.observe(document.documentElement, { childList: true, subtree: true });
+  }
 };
 
 const detachHandler = () => {
@@ -260,6 +291,11 @@ const detachHandler = () => {
   document.removeEventListener('focusout', onBlur);
   window.removeEventListener('focus', onWindowFocus);
   window.removeEventListener('blur', onWindowBlur);
+
+  if (mutationObserver) {
+    mutationObserver.disconnect();
+    mutationObserver = null;
+  }
 };
 
 function reducePropsToState(propsList) {
@@ -299,6 +335,7 @@ function handleStateChangeOnClient(traps) {
 
   if (trap) {
     lastActiveFocus = null;
+    focusReleased = false;
     if (!sameTrap || lastTrap.observed !== trap.observed) {
       trap.onActivation(focusLockAPI);
     }
@@ -307,6 +344,7 @@ function handleStateChangeOnClient(traps) {
   } else {
     detachHandler();
     lastActiveFocus = null;
+    focusReleased = false;
   }
 }
 
