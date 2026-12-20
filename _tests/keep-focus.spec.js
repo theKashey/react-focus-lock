@@ -99,4 +99,54 @@ describe('Focus restoration', async () => {
     // btn2 is just before bnt3
     expect(document.activeElement.innerHTML).to.be.equal('btn2');
   });
+
+  it('restores focus when the focused element is removed without a focusout event', async () => {
+    render(
+      <FocusLock>
+        <button type="button" id="btn1">btn1</button>
+        <button type="button" id="btn2">btn2</button>
+      </FocusLock>,
+    );
+    // let the initial lock activation settle
+    await new Promise(deferAction);
+
+    const btn1 = document.getElementById('btn1');
+    btn1.focus();
+    expect(document.activeElement).to.be.equal(btn1);
+
+    // Safari does not fire focusout/blur when the focused element is removed from DOM
+    btn1.parentElement.removeChild(btn1);
+    expect(document.activeElement).to.be.equal(document.body);
+
+    // wait for the mutation observer reaction
+    await new Promise(deferAction);
+
+    expect(document.activeElement.id).to.be.equal('btn2');
+  });
+
+  it('does not restore focus after an explicit blur release with persistentFocus off', async () => {
+    render(
+      <FocusLock persistentFocus={false}>
+        <button type="button" id="btn1">btn1</button>
+        <button type="button" id="btn2">btn2</button>
+      </FocusLock>,
+    );
+    await new Promise(deferAction);
+
+    const btn1 = document.getElementById('btn1');
+    btn1.focus();
+    expect(document.activeElement).to.be.equal(btn1);
+
+    // explicit release: focus moves freely out of the trap
+    btn1.blur();
+    await new Promise(deferAction);
+    expect(document.activeElement).to.be.equal(document.body);
+
+    // removing the previously focused (now unfocused) element must not steal
+    // focus back into the trap
+    btn1.remove();
+    await new Promise(deferAction);
+
+    expect(document.activeElement).to.be.equal(document.body);
+  });
 });
